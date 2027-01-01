@@ -29,7 +29,9 @@ sketchy converter sites, no accounts.
    ```
    Keep yt-dlp updated — an old yt-dlp is the usual cause of YouTube
    "HTTP Error 403: Forbidden" download failures. If a download ever
-   fails with 403, run `pip install -U yt-dlp`, restart GrabReel, retry.
+   fails with 403 or "Requested format is not available", run
+   `pip install -U yt-dlp`, restart GrabReel, and retry (try MP4 Best
+   quality or MP4 360p for format errors).
    You also need **ffmpeg** for MP3 conversion and merging best-quality
    MP4: `winget install Gyan.FFmpeg` (then reopen the terminal).
 4. Start:

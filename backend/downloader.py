@@ -31,6 +31,11 @@ MAX_DURATION_SECONDS = 2 * 60 * 60  # 2 hours, keeps the laptop light
 # no sign-in, no DRM/paywall bypass involved.
 PRIMARY_PLAYER_CLIENTS = ["android", "ios", "web"]
 FALLBACK_PLAYER_CLIENTS = [["ios", "android"], ["web"]]
+# Metadata fetch must never die in format selection: permissive selector
+# plus ignore_no_formats_error (yt-dlp then returns metadata even when a
+# client exposes no downloadable formats for this video).
+FETCH_FORMAT = "bv*+ba/b"
+FETCH_PLAYER_CLIENTS = [PRIMARY_PLAYER_CLIENTS, ["web"], ["ios", "android", "web"]]
 _USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -137,25 +142,66 @@ def _base_opts(player_clients: list[str] | None = None) -> dict[str, Any]:
     }
 
 
+def _usable_formats(info: dict[str, Any]) -> list[dict[str, Any]]:
+    """Formats that carry real audio/video (not storyboards/thumbnails)."""
+    out = []
+    for fmt in info.get("formats") or []:
+        if not isinstance(fmt, dict):
+            continue
+        vcodec, acodec = fmt.get("vcodec"), fmt.get("acodec")
+        # Fakes/old extractors may omit codecs; height implies video.
+        if vcodec in (None, "none") and acodec in (None, "none") \
+                and not fmt.get("height"):
+            continue
+        if fmt.get("format_note") == "storyboard":
+            continue
+        out.append(fmt)
+    return out
+
+
 def available_presets(info: dict[str, Any]) -> list[dict[str, str]]:
-    """Presets worth offering for this video.
+    """Presets worth offering for this video, from its actual formats.
 
     Video presets above the source's best height are hidden (no fake
-    1080p for a 480p upload); audio presets are always offered.
+    1080p for a 480p upload). A webm-only source still gets MP4 presets:
+    the download selectors fall back to bv*+ba/b and ffmpeg merges to
+    MP4. With no format info at all (metadata-only fetch), offer every
+    preset rather than failing -- download has its own fallbacks.
     """
-    heights = [f.get("height") for f in info.get("formats") or [] if f.get("height")]
+    formats = _usable_formats(info)
+    if not formats:
+        return [{"id": pid, "label": p["label"], "kind": p["kind"]}
+                for pid, p in PRESETS.items()]
+    heights = [f["height"] for f in formats
+               if f.get("height") and f.get("vcodec") != "none"]
     max_height = max(heights) if heights else None
+    has_video = bool(heights) or any(
+        f.get("vcodec") not in (None, "none") for f in formats)
     out = []
     for pid, preset in PRESETS.items():
+        if preset["kind"] == "video" and not has_video:
+            continue  # audio-only source: do not offer fake MP4s
         if preset["height"] and max_height and preset["height"] > max_height:
             continue  # do not offer 1080p for a 480p video
         out.append({"id": pid, "label": preset["label"], "kind": preset["kind"]})
-    return out
+    return out or [{"id": "mp4-best", "label": PRESETS["mp4-best"]["label"],
+                    "kind": "video"}]
 
 
 def _is_forbidden(exc: Exception) -> bool:
     text = strip_ansi(str(exc)).lower()
     return "403" in text or "forbidden" in text
+
+
+def _is_format_unavailable(exc: Exception) -> bool:
+    text = strip_ansi(str(exc)).lower()
+    return ("requested format is not available" in text
+            or "no video formats" in text
+            or "format is not available" in text)
+
+
+def _is_retryable(exc: Exception) -> bool:
+    return _is_forbidden(exc) or _is_format_unavailable(exc)
 
 
 def _friendly_ydl_error(exc: Exception, action: str) -> DownloadError:
@@ -168,6 +214,13 @@ def _friendly_ydl_error(exc: Exception, action: str) -> DownloadError:
             "already retried with backup settings. Update yt-dlp with: "
             "pip install -U yt-dlp — then restart GrabReel and try again. "
             "If it still fails, try MP4 360p."
+        )
+    if _is_format_unavailable(exc):
+        return DownloadError(
+            "That exact format is not available for this video. GrabReel "
+            "already retried with backup formats. Try MP4 Best quality or "
+            "MP4 360p, and update yt-dlp with: pip install -U yt-dlp — "
+            "then restart GrabReel and try again."
         )
     known = [
         ("private video", "That video is private, so it cannot be fetched."),
@@ -186,17 +239,41 @@ def _friendly_ydl_error(exc: Exception, action: str) -> DownloadError:
 
 
 def fetch_info(url: str, ydl_factory: YdlFactory | None = None) -> dict[str, Any]:
-    """Fetch title/channel/duration/thumbnail and the usable presets."""
+    """Fetch title/channel/duration/thumbnail and the usable presets.
+
+    Metadata only: a permissive format selector + ignore_no_formats_error
+    so format selection can never fail the fetch (the TM94cVYP988 bug:
+    yt-dlp's default selector raised "Requested format is not available"
+    during extract_info). If one player-client set exposes no usable
+    formats, retry the next set before settling for metadata-only.
+    """
     canonical = canonical_url(url)
     factory = ydl_factory or _default_ydl_factory
-    try:
-        with factory({**_base_opts(), "skip_download": True}) as ydl:
-            info = ydl.extract_info(canonical, download=False)
-    except DownloadError:
-        raise
-    except Exception as exc:  # yt-dlp raises many types
-        raise _friendly_ydl_error(exc, "Could not fetch that video") from exc
+    info: dict[str, Any] | None = None
+    last_exc: Exception | None = None
+    for clients in FETCH_PLAYER_CLIENTS:
+        opts = {**_base_opts(clients), "skip_download": True,
+                "format": FETCH_FORMAT, "ignore_no_formats_error": True}
+        try:
+            with factory(opts) as ydl:
+                candidate = ydl.extract_info(canonical, download=False)
+        except DownloadError:
+            raise
+        except Exception as exc:  # yt-dlp raises many types
+            last_exc = exc
+            if _is_format_unavailable(exc):
+                continue  # another client may expose formats
+            raise _friendly_ydl_error(exc, "Could not fetch that video") from exc
+        if candidate:
+            info = candidate
+            if _usable_formats(candidate):
+                break
+            # Metadata but no formats from this client set: try next,
+            # keeping this as the fallback so fetch still succeeds.
     if not info:
+        if last_exc is not None:
+            raise _friendly_ydl_error(
+                last_exc, "Could not fetch that video") from last_exc
         raise DownloadError("Could not fetch that video. Check the link and try again.")
     duration = info.get("duration")
     if duration and duration > MAX_DURATION_SECONDS:
@@ -286,12 +363,17 @@ def download(url: str, preset_id: str, dest_dir: Path,
     factory = ydl_factory or _default_ydl_factory
     if preset_id not in PRESETS:
         raise DownloadError("Pick a format first.")
-    # Attempt 1: requested preset format. On HTTP 403, retry with other
-    # player clients + a simpler progressive format before giving up.
+    # Attempt 1: requested preset format. On HTTP 403 or format-not-
+    # available, retry with other player clients + simpler formats.
+    # Final attempt: plain b/best -- if the chosen height/container does
+    # not exist for this video, take whatever single best file exists
+    # instead of failing with "Requested format is not available".
     attempts: list[tuple[list[str] | None, str | None]] = [
         (None, None),
         *[(clients, _simpler_format(preset_id))
           for clients in FALLBACK_PLAYER_CLIENTS],
+        (["web", "ios", "android"],
+         "b/best" if PRESETS[preset_id]["kind"] == "video" else "ba/b/best"),
     ]
     info: dict[str, Any] | None = None
     filepath: Path | None = None
@@ -318,7 +400,7 @@ def download(url: str, preset_id: str, dest_dir: Path,
             raise
         except Exception as exc:  # yt-dlp raises many types
             last_exc = exc
-            if not _is_forbidden(exc) or index == len(attempts) - 1:
+            if not _is_retryable(exc) or index == len(attempts) - 1:
                 break
             if progress_cb:
                 progress_cb({"status": "downloading", "percent": None,

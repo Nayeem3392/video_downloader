@@ -1,5 +1,21 @@
 # Changelog
 
+## v2.1.2 — "Requested format is not available" fetch fix
+- Fixed Fetch dying with `ERROR: [youtube] <id>: Requested format is not
+  available` on some videos: metadata fetch now uses a permissive format
+  selector (`bv*+ba/b`) with `ignore_no_formats_error`, so format
+  selection can never fail a metadata-only fetch. If one player-client
+  set exposes no usable formats, Fetch retries other client sets and
+  still returns title/thumbnail/presets instead of an error.
+- Presets are derived from the video's actual formats: webm-only sources
+  still get MP4 options (ffmpeg merges to MP4), audio-only sources no
+  longer show fake MP4s, and storyboard-only/empty format lists offer
+  all presets rather than failing.
+- Download now also retries on format-not-available (not just HTTP 403),
+  ending with a plain `b/best` attempt, and shows a friendly message
+  suggesting MP4 Best quality / 360p + `pip install -U yt-dlp`.
+- Regression tests added with the exact reported error and video ID.
+
 ## v2.1.1 — HTTP 403 download fix
 - Fixed "unable to download video data: HTTP Error 403: Forbidden" after a
   successful Fetch: yt-dlp now uses `player_client` android/ios/web with a

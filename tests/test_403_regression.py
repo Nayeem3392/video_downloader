@@ -85,7 +85,7 @@ def test_download_403_gives_friendly_message_after_retries(tmp_path):
         downloader.download(f"https://youtu.be/{VID}", "mp4-720", tmp_path,
                             ydl_factory=Flaky403YDL)
     message = str(excinfo.value)
-    assert len(Flaky403YDL.seen_opts) == 3  # primary + 2 fallbacks
+    assert len(Flaky403YDL.seen_opts) == 4  # primary + 2 fallbacks + b/best
     assert "403" in message
     assert "pip install -U yt-dlp" in message
     assert "\x1b" not in message and "[0;31m" not in message
