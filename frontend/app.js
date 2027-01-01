@@ -126,7 +126,23 @@ $("clearHistory").addEventListener("click", async () => {
     announce("Download history cleared.");
   } catch (err) {
     showError(friendlyError(err, "Could not clear history."));
-    loadHistory();
+    async function checkRuntime() {
+  // YouTube needs Deno/Node for yt-dlp; warn up front with install steps.
+  try {
+    const health = await apiJson("/api/health");
+    const runtime = health.js_runtime || {};
+    if (!runtime.found) {
+      const box = $("runtimeWarning");
+      box.textContent = runtime.message ||
+        "JavaScript runtime missing: run winget install DenoLand.Deno, " +
+        "then restart the terminal and GrabReel.";
+      box.hidden = false;
+    }
+  } catch { /* health check is best-effort; fetch errors still surface */ }
+}
+
+loadHistory();
+checkRuntime();
   }
 });
 
@@ -296,7 +312,23 @@ function finishDownload(jobId, job) {
   $("download").disabled = false;
   announce("Download complete. Use the Save file to device button.");
   save.focus();
-  loadHistory();
+  async function checkRuntime() {
+  // YouTube needs Deno/Node for yt-dlp; warn up front with install steps.
+  try {
+    const health = await apiJson("/api/health");
+    const runtime = health.js_runtime || {};
+    if (!runtime.found) {
+      const box = $("runtimeWarning");
+      box.textContent = runtime.message ||
+        "JavaScript runtime missing: run winget install DenoLand.Deno, " +
+        "then restart the terminal and GrabReel.";
+      box.hidden = false;
+    }
+  } catch { /* health check is best-effort; fetch errors still surface */ }
+}
+
+loadHistory();
+checkRuntime();
 }
 
 function failDownload(message) {
@@ -364,4 +396,20 @@ $("download").addEventListener("click", async () => {
   }
 });
 
+async function checkRuntime() {
+  // YouTube needs Deno/Node for yt-dlp; warn up front with install steps.
+  try {
+    const health = await apiJson("/api/health");
+    const runtime = health.js_runtime || {};
+    if (!runtime.found) {
+      const box = $("runtimeWarning");
+      box.textContent = runtime.message ||
+        "JavaScript runtime missing: run winget install DenoLand.Deno, " +
+        "then restart the terminal and GrabReel.";
+      box.hidden = false;
+    }
+  } catch { /* health check is best-effort; fetch errors still surface */ }
+}
+
 loadHistory();
+checkRuntime();

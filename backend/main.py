@@ -144,8 +144,17 @@ def _run_job(job_id: str, url: str, preset: str) -> None:
 
 @app.get("/api/health")
 def health() -> dict[str, Any]:
-    """Liveness + version probe."""
-    return {"ok": True, "app": "GrabReel", "version": __version__}
+    """Liveness + version + yt-dlp/JS-runtime probe.
+
+    YouTube needs a JS runtime (Deno >= 2.3 or Node >= 22) for yt-dlp's
+    challenge solver; without it formats go missing. The frontend shows
+    a warning banner with install steps when ``js_runtime.found`` is
+    false, instead of letting Fetch/Download fail cryptically.
+    """
+    runtime = downloader.js_runtime_status()
+    return {"ok": True, "app": "GrabReel", "version": __version__,
+            "yt_dlp_version": downloader.yt_dlp_version(),
+            "js_runtime": runtime}
 
 
 @app.post("/api/info")

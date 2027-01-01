@@ -1,5 +1,27 @@
 # Changelog
 
+## v2.1.3 — JS runtime required (real root cause of format failures)
+- Root cause, plainly: YouTube now requires an external JavaScript
+  runtime for yt-dlp's challenge solver (yt-dlp-ejs) — Deno >= 2.3 by
+  default, or Node >= 22 when explicitly enabled. Without one, formats
+  go missing ("Requested format is not available") and downloads 403.
+  Worse, v2.1.1 pinned `player_client` to android/ios/web; those
+  clients are PO-token-gated and can return zero formats, which likely
+  caused/worsened the failures nayeem kept hitting.
+- Removed player_client pinning by default (yt-dlp chooses its own
+  clients). 403/format fallbacks now try web_safari, then mweb, then
+  web with `b/best` — never android/ios first.
+- JS runtime detection at startup/download: Deno >= 2.3 on PATH, else
+  Node >= 22 enabled via `js_runtimes`. Missing/old runtime gives a
+  friendly error with the exact fix: `winget install DenoLand.Deno`,
+  reopen terminal/VS Code, restart GrabReel.
+- `/api/health` now reports yt-dlp version + JS runtime found/missing;
+  frontend shows a warning banner with install steps when missing;
+  `run.py` prints both at startup.
+- `requirements.txt` adds `yt-dlp-ejs`.
+- Regression tests: no default player_client pin, Deno/Node detection
+  (mocked), missing-runtime message, health payload, banner wiring.
+
 ## v2.1.2 — "Requested format is not available" fetch fix
 - Fixed Fetch dying with `ERROR: [youtube] <id>: Requested format is not
   available` on some videos: metadata fetch now uses a permissive format

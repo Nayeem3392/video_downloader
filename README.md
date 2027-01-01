@@ -25,13 +25,18 @@ sketchy converter sites, no accounts.
 3. Install once:
    ```powershell
    pip install -r requirements.txt
-   pip install -U yt-dlp
+   pip install -U yt-dlp yt-dlp-ejs
+   winget install DenoLand.Deno
    ```
-   Keep yt-dlp updated — an old yt-dlp is the usual cause of YouTube
-   "HTTP Error 403: Forbidden" download failures. If a download ever
-   fails with 403 or "Requested format is not available", run
-   `pip install -U yt-dlp`, restart GrabReel, and retry (try MP4 Best
-   quality or MP4 360p for format errors).
+   **Deno is required** (Node 22+ also works): YouTube now needs an
+   external JavaScript runtime for yt-dlp's challenge solver, otherwise
+   formats go missing ("Requested format is not available") and
+   downloads fail with HTTP 403. After installing Deno, **close and
+   reopen VS Code / the terminal** so it is on PATH. GrabReel checks at
+   startup and shows a warning banner in the page if no runtime is
+   found (`/api/health` reports yt-dlp + runtime versions).
+   Keep yt-dlp updated: `pip install -U yt-dlp yt-dlp-ejs`, then restart
+   GrabReel.
    You also need **ffmpeg** for MP3 conversion and merging best-quality
    MP4: `winget install Gyan.FFmpeg` (then reopen the terminal).
 4. Start:

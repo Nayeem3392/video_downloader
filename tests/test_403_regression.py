@@ -27,11 +27,12 @@ def test_strip_ansi_removes_colour_codes():
     assert "\x1b" not in downloader.strip_ansi(EXACT_403)
 
 
-def test_base_opts_no_color_and_player_clients(tmp_path):
+def test_base_opts_no_color_and_no_player_client_pin(tmp_path):
     opts = downloader.build_download_opts("mp4-720", tmp_path)
     assert opts["no_color"] is True
-    clients = opts["extractor_args"]["youtube"]["player_client"]
-    assert clients == ["android", "ios", "web"]
+    # v2.1.3: android/ios pinning caused zero-format failures (PO-token
+    # gated); default must let yt-dlp choose its own clients.
+    assert "extractor_args" not in opts
     assert "Mozilla/5.0" in opts["http_headers"]["User-Agent"]
     assert opts["retries"] >= 3 and opts["continuedl"] is False
 
@@ -74,7 +75,7 @@ def test_download_recovers_from_403_with_fallback(tmp_path, failures):
     # Fallback attempts use other player clients + simpler format.
     retry_opts = Flaky403YDL.seen_opts[1]
     assert retry_opts["extractor_args"]["youtube"]["player_client"] == \
-        ["ios", "android"]
+        ["web_safari"]
     assert retry_opts["format"].startswith("b[ext=mp4][height<=720]")
 
 
