@@ -5,43 +5,59 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GrabReel — Video &amp; MP3 Downloader</title>
 <meta name="description" content="Download videos and audio you have the rights to, in the quality you pick.">
+<meta name="theme-color" content="#fff6e9">
 <link rel="stylesheet" href="/static/styles.css">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎬</text></svg>">
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to downloader</a>
 <div class="marquee" aria-hidden="true"><span>GRAB THE REEL ✦ PICK YOUR QUALITY ✦ MP4 + MP3 ✦ NO ADS ✦ GRAB THE REEL ✦ PICK YOUR QUALITY ✦ MP4 + MP3 ✦ NO ADS ✦&nbsp;</span></div>
 
 <header class="wrap hero">
-  <div class="sticker s1">free forever</div>
-  <div class="sticker s2">mp4 + mp3</div>
-  <p class="logo">🎬 GrabReel</p>
+  <div class="sticker s1" aria-hidden="true">free forever</div>
+  <div class="sticker s2" aria-hidden="true">mp4 + mp3</div>
+  <p class="logo"><span aria-hidden="true">🎬</span> GrabReel</p>
   <h1>GRAB THE<br><span class="pop">REEL.</span><br>KEEP THE VIBE.</h1>
   <p class="sub">Paste a YouTube link, pick your quality, download. Clean, fast, no sketchy ads.</p>
 </header>
 
-<main class="wrap">
-  <section class="card grab" aria-label="Downloader">
-    <label for="url">YouTube link</label>
-    <div class="row">
-      <input id="url" type="url" inputmode="url" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off">
-      <button id="paste" type="button" class="btn ghost">Paste</button>
-      <button id="fetch" type="button" class="btn primary">Fetch →</button>
-    </div>
+<main class="wrap" id="main" tabindex="-1">
+  <section class="card grab" aria-labelledby="grabHeading">
+    <h2 id="grabHeading" class="sr-only">Downloader</h2>
+    <form id="fetchForm" novalidate>
+      <label for="url">YouTube link</label>
+      <p class="hint" id="urlHint">Watch, Shorts, Music and youtu.be links all work. Only download content you have the rights to.</p>
+      <div class="row">
+        <input id="url" name="url" type="url" inputmode="url" enterkeyhint="go"
+               placeholder="https://www.youtube.com/watch?v=..."
+               autocomplete="off" autocapitalize="off" spellcheck="false"
+               aria-describedby="urlHint" aria-invalid="false" required>
+        <button id="paste" type="button" class="btn ghost" aria-label="Paste link from clipboard">Paste</button>
+        <button id="fetch" type="submit" class="btn primary">Fetch →</button>
+      </div>
+    </form>
     <p id="error" class="error" role="alert" hidden></p>
+    <p id="status" class="sr-only" role="status" aria-live="polite"></p>
+
+    <div id="loading" class="skeleton" hidden aria-hidden="true">
+      <div class="sk-thumb"></div>
+      <div class="sk-lines"><div class="sk-line"></div><div class="sk-line short"></div><div class="sk-line"></div></div>
+    </div>
 
     <div id="preview" hidden>
       <div class="preview">
-        <img id="thumb" alt="Video thumbnail">
+        <img id="thumb" alt="" width="220" height="124" decoding="async">
         <div>
-          <h2 id="title"></h2>
+          <h2 id="title" tabindex="-1"></h2>
           <p id="meta" class="meta"></p>
         </div>
       </div>
 
-      <h3>Pick your format</h3>
-      <div id="presets" class="presets" role="radiogroup" aria-label="Format and quality"></div>
+      <h3 id="presetsHeading">Pick your format</h3>
+      <p class="hint">Use the arrow keys to move between formats.</p>
+      <div id="presets" class="presets" role="radiogroup" aria-labelledby="presetsHeading"></div>
 
-      <label class="rights">
+      <label class="rights" for="rights">
         <input id="rights" type="checkbox">
         <span>I own this content or have permission / the rights to download it.</span>
       </label>
@@ -49,32 +65,41 @@
       <button id="download" type="button" class="btn primary big">⬇ Download</button>
 
       <div id="progressBox" hidden>
-        <div class="bar"><div id="barFill"></div></div>
-        <p id="progressText" class="meta">Starting…</p>
+        <div class="bar" id="progressBar" role="progressbar" aria-label="Download progress"
+             aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div id="barFill"></div>
+        </div>
+        <p id="progressText" aria-live="polite">Starting…</p>
       </div>
       <a id="saveFile" class="btn save" hidden download>💾 Save file to device</a>
     </div>
   </section>
 
-  <section class="bento">
-    <article class="tile t1"><h3>🎞️ Quality picker</h3><p>360p to best MP4, or MP3 up to 320 kbps. Small file or full send — your call.</p></article>
-    <article class="tile t2"><h3>⚡ Live progress</h3><p>Real percent, speed and ETA while it downloads. No fake spinners.</p></article>
-    <article class="tile t3"><h3>🕘 History</h3><p>Your recent grabs, saved on this device only.</p></article>
+  <section class="bento" aria-label="What GrabReel does">
+    <article class="tile t1"><h3><span aria-hidden="true">🎞️</span> Quality picker</h3><p>360p to best MP4, or MP3 up to 320 kbps. Small file or full send — your call.</p></article>
+    <article class="tile t2"><h3><span aria-hidden="true">⚡</span> Live progress</h3><p>Real percent, speed and ETA while it downloads. No fake spinners.</p></article>
+    <article class="tile t3"><h3><span aria-hidden="true">🕘</span> History</h3><p>Your recent grabs, saved on this device only.</p></article>
   </section>
 
-  <section class="card history">
-    <div class="row spread"><h2>Recent grabs</h2><button id="clearHistory" class="btn ghost small" type="button">Clear</button></div>
-    <ul id="historyList"><li class="meta">Nothing yet. Your downloads will show up here.</li></ul>
+  <section class="card history" aria-labelledby="historyHeading">
+    <div class="row spread">
+      <h2 id="historyHeading">Recent grabs</h2>
+      <button id="clearHistory" class="btn ghost small" type="button" disabled>Clear history</button>
+    </div>
+    <ul id="historyList" aria-live="polite">
+      <li class="empty-state"><strong>Nothing here yet</strong>Your downloads will show up here, saved only on this device.</li>
+    </ul>
   </section>
 
-  <aside class="legal">
+  <aside class="legal" aria-label="Legal note">
     <strong>Honest note:</strong> only download content you own, have permission for, or that is
     Creative Commons / public domain. Downloading copyrighted content without rights may break
     YouTube's Terms and copyright law. GrabReel does not bypass DRM or paywalls.
   </aside>
 </main>
 
-<footer class="wrap foot">GrabReel v2 · Built with yt-dlp · Runs on your laptop, your files stay yours.</footer>
-<script src="/static/app.js"></script>
+<footer class="wrap foot">GrabReel v2.1 · Built with yt-dlp · Runs on your laptop, your files stay yours.</footer>
+<noscript><p class="wrap error">GrabReel needs JavaScript enabled to fetch and download.</p></noscript>
+<script src="/static/app.js" defer></script>
 </body>
 </html>

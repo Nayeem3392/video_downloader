@@ -7,8 +7,15 @@ creator's permission). It does not bypass DRM or paywalls.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 from urllib.parse import parse_qs, urlparse
+
+# A yt-dlp factory: takes an options dict, returns a YoutubeDL-like object.
+# Tests inject a fake so no network is ever touched.
+YdlFactory = Callable[[dict[str, Any]], Any]
+ProgressCallback = Callable[[dict[str, Any]], None]
 
 ALLOWED_HOSTS = {
     "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com",
@@ -23,6 +30,12 @@ class DownloadError(ValueError):
 
 
 def extract_video_id(url: str) -> str:
+    """Return the 11-character video ID from a YouTube URL.
+
+    Accepts watch / youtu.be / Shorts / live / embed / Music links on an
+    allow-list of YouTube hosts; anything else raises DownloadError with a
+    message safe to show the user.
+    """
     if not url or not isinstance(url, str):
         raise DownloadError("Paste a YouTube link first.")
     parsed = urlparse(url.strip())
@@ -46,6 +59,7 @@ def extract_video_id(url: str) -> str:
 
 
 def canonical_url(url: str) -> str:
+    """Normalise any accepted YouTube link to a plain watch URL."""
     return f"https://www.youtube.com/watch?v={extract_video_id(url)}"
 
 
@@ -72,12 +86,13 @@ PRESETS: dict[str, dict] = {
 }
 
 
-def _default_ydl_factory(opts):
+def _default_ydl_factory(opts: dict[str, Any]) -> Any:
     import yt_dlp  # lazy: tests inject a fake, no network needed
     return yt_dlp.YoutubeDL(opts)
 
 
-def _base_opts() -> dict:
+def _base_opts() -> dict[str, Any]:
+    """yt-dlp options shared by info and download calls (laptop-light)."""
     return {
         "quiet": True, "no_warnings": True, "noplaylist": True,
         "socket_timeout": 30, "retries": 3, "fragment_retries": 3,
@@ -85,7 +100,12 @@ def _base_opts() -> dict:
     }
 
 
-def available_presets(info: dict) -> list[dict]:
+def available_presets(info: dict[str, Any]) -> list[dict[str, str]]:
+    """Presets worth offering for this video.
+
+    Video presets above the source's best height are hidden (no fake
+    1080p for a 480p upload); audio presets are always offered.
+    """
     heights = [f.get("height") for f in info.get("formats") or [] if f.get("height")]
     max_height = max(heights) if heights else None
     out = []
@@ -96,7 +116,28 @@ def available_presets(info: dict) -> list[dict]:
     return out
 
 
-def fetch_info(url: str, ydl_factory=None) -> dict:
+def _friendly_ydl_error(exc: Exception, action: str) -> DownloadError:
+    """Turn a raw yt-dlp failure into a short, honest user message."""
+    text = str(exc)
+    lowered = text.lower()
+    known = [
+        ("private video", "That video is private, so it cannot be fetched."),
+        ("video unavailable", "That video is unavailable (removed or region-blocked)."),
+        ("age-restricted", "That video is age-restricted and cannot be fetched without sign-in."),
+        ("confirm your age", "That video is age-restricted and cannot be fetched without sign-in."),
+        ("sign in to confirm", "YouTube is asking for sign-in confirmation for this video."),
+        ("copyright", "That video is blocked on copyright grounds."),
+        ("ffmpeg", "ffmpeg is missing or failed. Install it (winget install Gyan.FFmpeg) and retry."),
+    ]
+    for needle, message in known:
+        if needle in lowered:
+            return DownloadError(message)
+    detail = text.strip().splitlines()[0][:200] if text.strip() else "unknown error"
+    return DownloadError(f"{action}: {detail}")
+
+
+def fetch_info(url: str, ydl_factory: YdlFactory | None = None) -> dict[str, Any]:
+    """Fetch title/channel/duration/thumbnail and the usable presets."""
     canonical = canonical_url(url)
     factory = ydl_factory or _default_ydl_factory
     try:
@@ -105,7 +146,7 @@ def fetch_info(url: str, ydl_factory=None) -> dict:
     except DownloadError:
         raise
     except Exception as exc:  # yt-dlp raises many types
-        raise DownloadError(f"Could not fetch that video: {exc}") from exc
+        raise _friendly_ydl_error(exc, "Could not fetch that video") from exc
     if not info:
         raise DownloadError("Could not fetch that video. Check the link and try again.")
     duration = info.get("duration")
@@ -123,7 +164,10 @@ def fetch_info(url: str, ydl_factory=None) -> dict:
     }
 
 
-def build_download_opts(preset_id: str, dest_dir: Path, progress_hook=None) -> dict:
+def build_download_opts(preset_id: str, dest_dir: Path,
+                        progress_hook: Callable[[dict[str, Any]], None] | None = None,
+                        ) -> dict[str, Any]:
+    """Build yt-dlp options for one preset (audio adds an ffmpeg step)."""
     if preset_id not in PRESETS:
         raise DownloadError("Pick a format first.")
     preset = PRESETS[preset_id]
@@ -144,7 +188,13 @@ def build_download_opts(preset_id: str, dest_dir: Path, progress_hook=None) -> d
 
 
 def download(url: str, preset_id: str, dest_dir: Path,
-             progress_cb=None, ydl_factory=None) -> dict:
+             progress_cb: ProgressCallback | None = None,
+             ydl_factory: YdlFactory | None = None) -> dict[str, Any]:
+    """Download one video/audio file; report progress via ``progress_cb``.
+
+    Returns title/filename/path/size/preset/url. Raises DownloadError with
+    a user-safe message on any failure.
+    """
     canonical = canonical_url(url)
     dest_dir = Path(dest_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
@@ -156,7 +206,7 @@ def download(url: str, preset_id: str, dest_dir: Path,
         done = event.get("downloaded_bytes") or 0
         progress_cb({
             "status": event.get("status", "downloading"),
-            "percent": round(done * 100 / total, 1) if total else None,
+            "percent": min(100.0, round(done * 100 / total, 1)) if total else None,
             "speed": event.get("speed"),
             "eta_seconds": event.get("eta"),
             "downloaded_bytes": done,
@@ -180,7 +230,7 @@ def download(url: str, preset_id: str, dest_dir: Path,
     except DownloadError:
         raise
     except Exception as exc:
-        raise DownloadError(f"Download failed: {exc}") from exc
+        raise _friendly_ydl_error(exc, "Download failed") from exc
     if not filepath or not filepath.exists():
         raise DownloadError("Download finished but the file was not found. Try again.")
     return {
