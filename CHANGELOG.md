@@ -1,5 +1,22 @@
 # Changelog
 
+## v2.1.1 — HTTP 403 download fix
+- Fixed "unable to download video data: HTTP Error 403: Forbidden" after a
+  successful Fetch: yt-dlp now uses `player_client` android/ios/web with a
+  browser User-Agent, and a 403 automatically retries with backup player
+  clients plus a simpler progressive MP4 format before giving up. Stale
+  `.part` files are no longer resumed.
+- ANSI colour codes can no longer leak into the UI (`no_color` in yt-dlp
+  options, stripped again in backend error mapping and in the frontend).
+  A still-blocked download now shows a friendly message telling the user
+  to run `pip install -U yt-dlp`.
+- Thumbnail fallback: if the preview image fails to load, the UI swaps in
+  `https://i.ytimg.com/vi/<id>/hqdefault.jpg`, then hides the image
+  cleanly instead of showing broken alt text.
+- `requirements.txt` now requires a recent yt-dlp (`>=2026.12.6`); old
+  yt-dlp versions are the usual cause of YouTube 403s.
+- Regression tests added with the exact reported 403 error string.
+
 ## v2.1.0 — Professional polish pass
 - Design system: CSS tokens for colour, spacing, type, radius, borders and
   shadows; every component now reads from the same scale. Cream/coral

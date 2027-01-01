@@ -45,7 +45,17 @@ function announce(message) {
   $("status").textContent = message;
 }
 
+function cleanMessage(message) {
+  // Defence in depth: strip terminal ANSI colour codes (and the stray
+  // "[0;31m" text left if the escape byte was mangled) before display.
+  return String(message || "")
+    .replace(/\u001b\[[0-9;]*[A-Za-z]/g, "")
+    .replace(/\[[0-9;]*m/g, "")
+    .trim();
+}
+
 function showError(message) {
+  message = cleanMessage(message);
   const box = $("error");
   box.textContent = message || "";
   box.hidden = !message;
@@ -216,13 +226,26 @@ $("fetchForm").addEventListener("submit", async (event) => {
       fmtViews(data.view_count),
     ].filter(Boolean).join(" · ");
     const thumb = $("thumb");
-    if (data.thumbnail) {
-      thumb.src = data.thumbnail;
-      thumb.alt = `Thumbnail for ${data.title}`;
+    const fallbackThumb = data.thumbnail_fallback ||
+      (data.id ? `https://i.ytimg.com/vi/${data.id}/hqdefault.jpg` : "");
+    thumb.alt = ""; // no broken-alt text on the yellow box while loading
+    thumb.onload = () => { thumb.alt = `Thumbnail for ${data.title}`; };
+    thumb.onerror = () => {
+      if (fallbackThumb && thumb.src !== fallbackThumb) {
+        thumb.src = fallbackThumb; // one retry with the stable URL
+      } else {
+        thumb.onerror = null;
+        thumb.removeAttribute("src");
+        thumb.alt = "";
+        thumb.hidden = true;
+      }
+    };
+    const thumbSrc = data.thumbnail || fallbackThumb;
+    if (thumbSrc) {
       thumb.hidden = false;
+      thumb.src = thumbSrc;
     } else {
       thumb.removeAttribute("src");
-      thumb.alt = "";
       thumb.hidden = true;
     }
     renderPresets(data.presets || []);

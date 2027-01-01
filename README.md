@@ -25,7 +25,11 @@ sketchy converter sites, no accounts.
 3. Install once:
    ```powershell
    pip install -r requirements.txt
+   pip install -U yt-dlp
    ```
+   Keep yt-dlp updated — an old yt-dlp is the usual cause of YouTube
+   "HTTP Error 403: Forbidden" download failures. If a download ever
+   fails with 403, run `pip install -U yt-dlp`, restart GrabReel, retry.
    You also need **ffmpeg** for MP3 conversion and merging best-quality
    MP4: `winget install Gyan.FFmpeg` (then reopen the terminal).
 4. Start:

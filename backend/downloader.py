@@ -22,7 +22,29 @@ ALLOWED_HOSTS = {
     "youtu.be", "www.youtu.be", "youtube-nocookie.com", "www.youtube-nocookie.com",
 }
 _VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]|\x1b\][^\x07]*\x07")
 MAX_DURATION_SECONDS = 2 * 60 * 60  # 2 hours, keeps the laptop light
+
+# YouTube sometimes serves format URLs that 403 on download with one
+# player client but work with another. Try mobile clients first (they
+# avoid the web client's stricter checks), then fall back. No cookies,
+# no sign-in, no DRM/paywall bypass involved.
+PRIMARY_PLAYER_CLIENTS = ["android", "ios", "web"]
+FALLBACK_PLAYER_CLIENTS = [["ios", "android"], ["web"]]
+_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+
+
+def strip_ansi(text: str) -> str:
+    """Remove terminal colour/control codes so they never reach the UI."""
+    return _ANSI_RE.sub("", text or "").replace("\r", " ").strip()
+
+
+def thumbnail_fallback_url(video_id: str) -> str:
+    """Stable public thumbnail URL for a video ID."""
+    return f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
 
 
 class DownloadError(ValueError):
@@ -91,12 +113,27 @@ def _default_ydl_factory(opts: dict[str, Any]) -> Any:
     return yt_dlp.YoutubeDL(opts)
 
 
-def _base_opts() -> dict[str, Any]:
+def _base_opts(player_clients: list[str] | None = None) -> dict[str, Any]:
     """yt-dlp options shared by info and download calls (laptop-light)."""
     return {
         "quiet": True, "no_warnings": True, "noplaylist": True,
-        "socket_timeout": 30, "retries": 3, "fragment_retries": 3,
+        # no_color: yt-dlp must never emit ANSI codes into error text
+        # that ends up rendered in the web UI.
+        "no_color": True,
+        "socket_timeout": 30, "retries": 5, "fragment_retries": 5,
+        "extractor_retries": 3, "file_access_retries": 3,
+        # A 403 leaves a stale .part file; never resume it on retry.
+        "continuedl": False, "overwrites": True,
         "restrictfilenames": False, "windowsfilenames": True,
+        "http_headers": {
+            "User-Agent": _USER_AGENT,
+            "Accept-Language": "en-IN,en;q=0.9",
+        },
+        "extractor_args": {
+            "youtube": {
+                "player_client": list(player_clients or PRIMARY_PLAYER_CLIENTS),
+            },
+        },
     }
 
 
@@ -116,10 +153,22 @@ def available_presets(info: dict[str, Any]) -> list[dict[str, str]]:
     return out
 
 
+def _is_forbidden(exc: Exception) -> bool:
+    text = strip_ansi(str(exc)).lower()
+    return "403" in text or "forbidden" in text
+
+
 def _friendly_ydl_error(exc: Exception, action: str) -> DownloadError:
     """Turn a raw yt-dlp failure into a short, honest user message."""
-    text = str(exc)
+    text = strip_ansi(str(exc))
     lowered = text.lower()
+    if _is_forbidden(exc):
+        return DownloadError(
+            "YouTube blocked the download (HTTP 403 Forbidden). GrabReel "
+            "already retried with backup settings. Update yt-dlp with: "
+            "pip install -U yt-dlp — then restart GrabReel and try again. "
+            "If it still fails, try MP4 360p."
+        )
     known = [
         ("private video", "That video is private, so it cannot be fetched."),
         ("video unavailable", "That video is unavailable (removed or region-blocked)."),
@@ -152,28 +201,49 @@ def fetch_info(url: str, ydl_factory: YdlFactory | None = None) -> dict[str, Any
     duration = info.get("duration")
     if duration and duration > MAX_DURATION_SECONDS:
         raise DownloadError("That video is over 2 hours. Pick something shorter to keep things light.")
+    video_id = info.get("id") or extract_video_id(url)
+    fallback_thumb = thumbnail_fallback_url(video_id)
     return {
-        "id": info.get("id") or extract_video_id(url),
+        "id": video_id,
         "url": canonical,
         "title": info.get("title") or "Untitled video",
         "channel": info.get("channel") or info.get("uploader") or "Unknown channel",
         "duration_seconds": duration,
-        "thumbnail": info.get("thumbnail"),
+        # yt-dlp's thumbnail can 404 (e.g. a missing max-res variant);
+        # always give the UI a stable fallback to swap in on error.
+        "thumbnail": info.get("thumbnail") or fallback_thumb,
+        "thumbnail_fallback": fallback_thumb,
         "view_count": info.get("view_count"),
         "presets": available_presets(info),
     }
 
 
+def _simpler_format(preset_id: str) -> str:
+    """Progressive/single-file selector used on 403 fallback attempts.
+
+    Merged video+audio format URLs are the ones that most often 403;
+    a single progressive MP4 (or plain best audio) is far more reliable.
+    """
+    preset = PRESETS[preset_id]
+    if preset["kind"] == "audio":
+        return "ba[ext=m4a]/ba/b"
+    height = preset["height"]
+    cap = f"[height<={height}]" if height else ""
+    return f"b[ext=mp4]{cap}/b{cap}/b"
+
+
 def build_download_opts(preset_id: str, dest_dir: Path,
                         progress_hook: Callable[[dict[str, Any]], None] | None = None,
+                        player_clients: list[str] | None = None,
+                        format_override: str | None = None,
                         ) -> dict[str, Any]:
     """Build yt-dlp options for one preset (audio adds an ffmpeg step)."""
     if preset_id not in PRESETS:
         raise DownloadError("Pick a format first.")
     preset = PRESETS[preset_id]
     opts = {
-        **_base_opts(),
-        "format": preset["format"],
+        **_base_opts(player_clients),
+        "format": format_override or preset["format"],
         "outtmpl": str(Path(dest_dir) / "%(title).80s [%(id)s].%(ext)s"),
         "merge_output_format": "mp4" if preset["kind"] == "video" else None,
         "progress_hooks": [progress_hook] if progress_hook else [],
@@ -214,23 +284,48 @@ def download(url: str, preset_id: str, dest_dir: Path,
         })
 
     factory = ydl_factory or _default_ydl_factory
-    opts = build_download_opts(preset_id, dest_dir, hook)
-    try:
-        with factory(opts) as ydl:
-            info = ydl.extract_info(canonical, download=True)
-            filepath = None
-            requested = (info or {}).get("requested_downloads") or []
-            if requested and requested[0].get("filepath"):
-                filepath = Path(requested[0]["filepath"])
-            elif info:
-                filepath = Path(ydl.prepare_filename(info))
-                if PRESETS[preset_id]["kind"] == "audio":
-                    filepath = filepath.with_suffix(
-                        "." + PRESETS[preset_id]["audio_codec"])
-    except DownloadError:
-        raise
-    except Exception as exc:
-        raise _friendly_ydl_error(exc, "Download failed") from exc
+    if preset_id not in PRESETS:
+        raise DownloadError("Pick a format first.")
+    # Attempt 1: requested preset format. On HTTP 403, retry with other
+    # player clients + a simpler progressive format before giving up.
+    attempts: list[tuple[list[str] | None, str | None]] = [
+        (None, None),
+        *[(clients, _simpler_format(preset_id))
+          for clients in FALLBACK_PLAYER_CLIENTS],
+    ]
+    info: dict[str, Any] | None = None
+    filepath: Path | None = None
+    last_exc: Exception | None = None
+    for index, (clients, fmt) in enumerate(attempts):
+        opts = build_download_opts(preset_id, dest_dir, hook,
+                                   player_clients=clients,
+                                   format_override=fmt)
+        try:
+            with factory(opts) as ydl:
+                info = ydl.extract_info(canonical, download=True)
+                filepath = None
+                requested = (info or {}).get("requested_downloads") or []
+                if requested and requested[0].get("filepath"):
+                    filepath = Path(requested[0]["filepath"])
+                elif info:
+                    filepath = Path(ydl.prepare_filename(info))
+                    if PRESETS[preset_id]["kind"] == "audio":
+                        filepath = filepath.with_suffix(
+                            "." + PRESETS[preset_id]["audio_codec"])
+            last_exc = None
+            break
+        except DownloadError:
+            raise
+        except Exception as exc:  # yt-dlp raises many types
+            last_exc = exc
+            if not _is_forbidden(exc) or index == len(attempts) - 1:
+                break
+            if progress_cb:
+                progress_cb({"status": "downloading", "percent": None,
+                             "speed": None, "eta_seconds": None,
+                             "downloaded_bytes": 0, "total_bytes": None})
+    if last_exc is not None:
+        raise _friendly_ydl_error(last_exc, "Download failed") from last_exc
     if not filepath or not filepath.exists():
         raise DownloadError("Download finished but the file was not found. Try again.")
     return {
