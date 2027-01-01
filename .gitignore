@@ -1,0 +1,10 @@
+__pycache__/
+.pytest_cache/
+.venv/
+data/
+*.mp3
+*.mp4
+*.m4a
+*.webm
+cookies.txt
+.env

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GrabReel — Video &amp; MP3 Downloader</title>
+<meta name="description" content="Download videos and audio you have the rights to, in the quality you pick.">
+<link rel="stylesheet" href="/static/styles.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎬</text></svg>">
+</head>
+<body>
+<div class="marquee" aria-hidden="true"><span>GRAB THE REEL ✦ PICK YOUR QUALITY ✦ MP4 + MP3 ✦ NO ADS ✦ GRAB THE REEL ✦ PICK YOUR QUALITY ✦ MP4 + MP3 ✦ NO ADS ✦&nbsp;</span></div>
+
+<header class="wrap hero">
+  <div class="sticker s1">free forever</div>
+  <div class="sticker s2">mp4 + mp3</div>
+  <p class="logo">🎬 GrabReel</p>
+  <h1>GRAB THE<br><span class="pop">REEL.</span><br>KEEP THE VIBE.</h1>
+  <p class="sub">Paste a YouTube link, pick your quality, download. Clean, fast, no sketchy ads.</p>
+</header>
+
+<main class="wrap">
+  <section class="card grab" aria-label="Downloader">
+    <label for="url">YouTube link</label>
+    <div class="row">
+      <input id="url" type="url" inputmode="url" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off">
+      <button id="paste" type="button" class="btn ghost">Paste</button>
+      <button id="fetch" type="button" class="btn primary">Fetch →</button>
+    </div>
+    <p id="error" class="error" role="alert" hidden></p>
+
+    <div id="preview" hidden>
+      <div class="preview">
+        <img id="thumb" alt="Video thumbnail">
+        <div>
+          <h2 id="title"></h2>
+          <p id="meta" class="meta"></p>
+        </div>
+      </div>
+
+      <h3>Pick your format</h3>
+      <div id="presets" class="presets" role="radiogroup" aria-label="Format and quality"></div>
+
+      <label class="rights">
+        <input id="rights" type="checkbox">
+        <span>I own this content or have permission / the rights to download it.</span>
+      </label>
+
+      <button id="download" type="button" class="btn primary big">⬇ Download</button>
+
+      <div id="progressBox" hidden>
+        <div class="bar"><div id="barFill"></div></div>
+        <p id="progressText" class="meta">Starting…</p>
+      </div>
+      <a id="saveFile" class="btn save" hidden download>💾 Save file to device</a>
+    </div>
+  </section>
+
+  <section class="bento">
+    <article class="tile t1"><h3>🎞️ Quality picker</h3><p>360p to best MP4, or MP3 up to 320 kbps. Small file or full send — your call.</p></article>
+    <article class="tile t2"><h3>⚡ Live progress</h3><p>Real percent, speed and ETA while it downloads. No fake spinners.</p></article>
+    <article class="tile t3"><h3>🕘 History</h3><p>Your recent grabs, saved on this device only.</p></article>
+  </section>
+
+  <section class="card history">
+    <div class="row spread"><h2>Recent grabs</h2><button id="clearHistory" class="btn ghost small" type="button">Clear</button></div>
+    <ul id="historyList"><li class="meta">Nothing yet. Your downloads will show up here.</li></ul>
+  </section>
+
+  <aside class="legal">
+    <strong>Honest note:</strong> only download content you own, have permission for, or that is
+    Creative Commons / public domain. Downloading copyrighted content without rights may break
+    YouTube's Terms and copyright law. GrabReel does not bypass DRM or paywalls.
+  </aside>
+</main>
+
+<footer class="wrap foot">GrabReel v2 · Built with yt-dlp · Runs on your laptop, your files stay yours.</footer>
+<script src="/static/app.js"></script>
+</body>
+</html>
