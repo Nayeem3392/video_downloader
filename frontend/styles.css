@@ -287,3 +287,5 @@ input[type="url"][aria-invalid="true"] { border-color: var(--coral-strong); back
   .btn:not([disabled]):active, .btn:not([disabled]):hover,
   .chip:not([disabled]):hover { transform: none; }
 }
+
+[hidden] { display: none !important; }
